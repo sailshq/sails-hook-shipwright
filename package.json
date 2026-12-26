@@ -3,7 +3,11 @@
   "version": "1.5.1",
   "description": "The modern asset pipeline for Sails",
   "main": "index.js",
+  "bin": {
+    "shipwright": "bin/shipwright.js"
+  },
   "files": [
+    "bin",
     "index.js",
     "lib"
   ],

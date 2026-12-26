@@ -298,6 +298,46 @@ In production (`NODE_ENV=production`), Shipwright:
 - Enables tree shaking to remove unused code
 - Generates a manifest for asset versioning
 
+By default this happens every time the app starts.
+
+### Building Once, Ahead of Time
+
+If you run several servers, or want them to start faster, build the assets once
+in CI or in your Docker image:
+
+```bash
+npx shipwright build
+```
+
+This builds for production without lifting the app or connecting to its
+database, and exits with a non-zero code if the build fails. It only loads your
+config, Shipwright and `sails-hook-content`, so other hooks can't change the
+build.
+
+Then set `shipwright.build` to `false` where the app runs, to serve what's in
+`.tmp/public` instead of building it again. The app won't start if
+`.tmp/public/manifest.json` is missing.
+
+Use an environment variable for this rather than `config/env/production.js`,
+which would turn the build step off as well:
+
+```dockerfile
+FROM node:22-slim
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npx shipwright build
+
+ENV NODE_ENV=production
+ENV sails_shipwright__build=false
+CMD ["node", "app.js"]
+```
+
+`config/shipwright.js` is still loaded when the app runs, so the Rsbuild plugins
+it requires have to be installed there too.
+
 ## Output Structure
 
 ```

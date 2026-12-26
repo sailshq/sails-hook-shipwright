@@ -6,6 +6,7 @@
  * @see https://github.com/sailshq/sails-hook-shipwright
  */
 
+const fs = require('fs')
 const path = require('path')
 const {
   detectStylesEntry,
@@ -44,7 +45,10 @@ module.exports = function defineShipwrightHook(sails) {
       config.styles.entry = detectStylesEntry(appPath, config.styles.entry)
       config.js.entry = detectJsEntry(appPath, config.js.entry)
 
-      validatePlugins({ appPath, stylesEntry: config.styles.entry, log })
+      // Nothing gets compiled when serving assets that are already built
+      if (config.build !== false) {
+        validatePlugins({ appPath, stylesEntry: config.styles.entry, log })
+      }
 
       // Create tag generators early so other hooks can use them
       tagGenerators = createTagGenerators(appPath, {
@@ -76,6 +80,17 @@ module.exports = function defineShipwrightHook(sails) {
 
       const { appPath } = sails.config
       const config = sails.config.shipwright
+
+      if (config.build === false) {
+        const manifestPath = path.join('.tmp', 'public', 'manifest.json')
+        if (!fs.existsSync(path.resolve(appPath, manifestPath))) {
+          throw new Error(
+            `\`shipwright.build\` is false, but ${manifestPath} is missing, so there are no built assets to serve. Run \`npx shipwright build\` first, or remove the setting to build when the app starts.`
+          )
+        }
+        log.verbose('Serving the assets that are already built')
+        return
+      }
 
       // Build entry object - array patterns get expanded to file list
       const entry = {}
@@ -151,6 +166,8 @@ module.exports = function defineShipwrightHook(sails) {
       } catch (error) {
         log.error('Build failed')
         log.error(error)
+        // The app still starts, but `shipwright build` has to report it
+        this.buildError = error
       }
     }
   }

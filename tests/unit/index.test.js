@@ -20,6 +20,43 @@ describe('index.js', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
+  describe('build: false', () => {
+    function defineHook(shipwright) {
+      const log = { silly() {}, verbose() {}, warn() {}, error() {} }
+      const hook = defineShipwrightHook({
+        config: { appPath: tmpDir, port: 1337, shipwright },
+        log
+      })
+      hook.configure()
+      return hook
+    }
+
+    it('serves the existing manifest without building', async () => {
+      const manifest = JSON.stringify({ allFiles: ['/js/app.a1b2c3d4.js'] })
+      fs.writeFileSync(manifestPath, manifest)
+
+      const hook = defineHook({
+        js: { entry: 'assets/js/app.js' },
+        // Would throw if the Less plugin had to be installed
+        styles: { entry: 'assets/styles/importer.less' },
+        build: false
+      })
+      await hook.initialize()
+
+      assert.strictEqual(fs.readFileSync(manifestPath, 'utf8'), manifest)
+      assert.strictEqual(
+        hook.scripts(),
+        '<script src="/js/app.a1b2c3d4.js"></script>'
+      )
+    })
+
+    it('fails with instructions when nothing was built', async () => {
+      const hook = defineHook({ js: {}, styles: {}, build: false })
+
+      await assert.rejects(hook.initialize(), /npx shipwright build/)
+    })
+  })
+
   it('passes entry names through hook-level tag helpers', () => {
     fs.writeFileSync(
       manifestPath,
