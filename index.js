@@ -130,20 +130,43 @@ module.exports = function defineShipwrightHook(sails) {
           log.verbose('Build complete ⚓')
           log.silly('🚢 %s', randomQuote())
         } else {
-          const devServer = await rsbuild.createDevServer()
+          // `sails run`, `sails.load()` and Quest jobs load the app without ever
+          // listening for requests, and hooks aren't told which one is going on.
+          // Sails only calls `handleLift()` when it lifts, so wait for that. It
+          // has to be the http hook's: Rsbuild checks that the port is free, so
+          // it must be done before Sails starts listening on it.
+          let devServer
 
           sails.after('hook:http:loaded', () => {
-            sails.hooks.http.app.use(devServer.middlewares)
-            devServer.connectWebSocket({ server: sails.hooks.http.server })
+            const { http } = sails.hooks
+
+            // Added now to keep its place in front of the app's own routes
+            http.app.use((req, res, next) =>
+              devServer ? devServer.middlewares(req, res, next) : next()
+            )
+
+            const startListening = http.handleLift
+            http.handleLift = async (done) => {
+              try {
+                devServer = await rsbuild.createDevServer()
+                devServer.connectWebSocket({ server: http.server })
+              } catch (error) {
+                log.error('Build failed')
+                log.error(error)
+              }
+              startListening(done)
+            }
           })
 
           sails.on('lifted', () => {
+            if (!devServer) return
             devServer.afterListen()
             log.verbose('Dev server ready ⚓')
             log.silly('🚢 %s', randomQuote())
           })
 
           sails.on('lower', () => {
+            if (!devServer) return
             devServer.close()
             log.silly('Dropping anchor... goodbye!')
           })

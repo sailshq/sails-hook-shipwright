@@ -3,6 +3,8 @@ const assert = require('node:assert')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
+const http = require('http')
+const { EventEmitter } = require('events')
 
 const defineShipwrightHook = require('../../index')
 
@@ -70,5 +72,95 @@ describe('index.js', () => {
       hook.styles('admin'),
       '<link rel="stylesheet" href="/css/admin.css">'
     )
+  })
+
+  describe('development', () => {
+    let nodeEnv
+    let events
+    let sails
+
+    beforeEach(() => {
+      nodeEnv = process.env.NODE_ENV
+      process.env.NODE_ENV = 'development'
+
+      fs.mkdirSync(path.join(tmpDir, 'assets', 'js'), { recursive: true })
+      fs.writeFileSync(path.join(tmpDir, 'assets', 'js', 'app.js'), '')
+
+      events = []
+      sails = Object.assign(new EventEmitter(), {
+        after: (event, fn) => fn(),
+        config: {
+          appPath: tmpDir,
+          port: 0,
+          shipwright: {
+            js: {},
+            styles: {},
+            build: {
+              root: tmpDir,
+              logLevel: 'silent',
+              plugins: [
+                {
+                  name: 'record-dev-server',
+                  setup(api) {
+                    api.onBeforeStartDevServer(() => {
+                      events.push('dev server')
+                    })
+                  }
+                }
+              ]
+            }
+          }
+        },
+        hooks: {
+          http: {
+            app: { use: (fn) => (sails.middleware = fn) },
+            server: http.createServer(),
+            handleLift: (done) => {
+              events.push('listen')
+              done()
+            }
+          }
+        },
+        log: { silly() {}, verbose() {}, warn() {}, error: assert.fail }
+      })
+    })
+
+    afterEach(() => {
+      sails.emit('lower')
+      if (nodeEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = nodeEnv
+    })
+
+    async function load() {
+      const hook = defineShipwrightHook(sails)
+      hook.configure()
+      await hook.initialize()
+      return hook
+    }
+
+    it('does not start the dev server when the app is only loaded', async () => {
+      const hook = await load()
+
+      assert.deepStrictEqual(events, [])
+      assert.strictEqual(hook.scripts(), '')
+      assert.strictEqual(hook.styles(), '')
+    })
+
+    it('starts the dev server before listening when the app lifts', async () => {
+      await load()
+      await new Promise((resolve) => sails.hooks.http.handleLift(resolve))
+
+      assert.deepStrictEqual(events, ['dev server', 'listen'])
+      assert.strictEqual(sails.hooks.http.server.listenerCount('upgrade'), 1)
+    })
+
+    it('lets requests through until the dev server is ready', async () => {
+      await load()
+
+      let passedThrough = false
+      sails.middleware({}, {}, () => (passedThrough = true))
+
+      assert.ok(passedThrough)
+    })
   })
 })

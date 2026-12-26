@@ -289,6 +289,9 @@ In development, Shipwright provides HMR via Rsbuild's dev server. Changes to you
 
 HMR is enabled automatically when `NODE_ENV !== 'production'`.
 
+The dev server only starts when your app lifts. Commands that just load it, such
+as `sails run`, don't build anything.
+
 ## Production Builds
 
 In production (`NODE_ENV=production`), Shipwright:
